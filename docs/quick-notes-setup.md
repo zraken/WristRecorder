@@ -1,21 +1,17 @@
 # Quick Notes — build & setup instructions (Ubuntu + Galaxy Watch6 Classic + Samsung phone)
 
-## 0. Repository / fork status
+## 0. Repository / fork status — DONE
 
-- Upstream preserved: `git remote add upstream https://github.com/tberghuis/WristRecorder`
-  (currently this is the clone's `origin`; it becomes `upstream` when the fork is set up).
-- **Fork pending GitHub authentication** — this dev machine has no `gh` CLI and no stored
-  GitHub credentials. To finish Prompt.md §3:
-  1. Provide a GitHub personal access token (classic, `repo` scope) — the assistant should
-     receive it via an env var or interactive prompt, never pasted into committed files.
-  2. Fork via API:
-     `curl -fsSL -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/tberghuis/WristRecorder/forks`
-  3. Remotes:
-     `git remote rename origin upstream`
-     `git remote add origin ssh://git@github.com/zraken/WristRecorder.git` (or HTTPS+token)
-  4. `git push -u origin feature/quick-notes` (after user confirmation).
+- **Fork**: https://github.com/zraken/WristRecorder — branch `feature/quick-notes`
+  (pushed 2026-12-01; verified SHA-identical to local).
+- Remotes: `origin` → fork, `upstream` → `https://github.com/tberghuis/WristRecorder`.
+  Keep in sync with upstream where practical:
+  `git fetch upstream && git merge upstream/master` (merge, don't rebase, to preserve
+  upstream history per Prompt.md §3).
 - License: original MIT + copyright of Thomas Berghuis preserved untouched. No changes
   submitted upstream (per Prompt.md §3.8).
+- Pushes from this machine go through a confirmation hook; the user runs
+  `git push` (or the token-URL form) themselves.
 
 ## 1. Build (verified on this machine)
 
