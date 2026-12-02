@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.wear.compose.material.Button
+import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
@@ -83,7 +87,8 @@ fun CaptureRoot(vm: CaptureVm) {
       .background(MaterialTheme.colors.background)
       .clickable {
         when (vm.ui) {
-          is CaptureVm.Ui.Listening, is CaptureVm.Ui.Finishing -> Unit // taps ignored mid-session
+          // taps ignored mid-session; on the confirm screen the four buttons own the input
+          is CaptureVm.Ui.Listening, is CaptureVm.Ui.Finishing, is CaptureVm.Ui.Confirming -> Unit
 
           else -> {
             if (hasMicPermission(context)) vm.startSession()
@@ -142,6 +147,32 @@ fun CaptureRoot(vm: CaptureVm) {
           Footer(vm)
         }
 
+        is CaptureVm.Ui.Confirming -> {
+          ModeChip(vm)
+          Text(
+            ui.text,
+            style = MaterialTheme.typography.body2,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(bottom = 4.dp),
+          )
+          Text(
+            "Sending in ${ui.secondsLeft}s…",
+            style = MaterialTheme.typography.caption2,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+          )
+          // 2×2 grid keeps every target inside the round safe zone.
+          ConfirmRow {
+            ConfirmButton("Cancel") { vm.confirmCancel() }
+            ConfirmButton("Retry") { vm.confirmRetry() }
+          }
+          ConfirmRow {
+            ConfirmButton("Edit") { vm.confirmEdit() }
+            ConfirmButton("Send", emphasized = true) { vm.confirmSend() }
+          }
+        }
+
         is CaptureVm.Ui.Done -> {
           ModeChip(vm)
           Icon(
@@ -159,11 +190,11 @@ fun CaptureRoot(vm: CaptureVm) {
             modifier = Modifier.padding(vertical = 4.dp),
           )
           Text(
-            "Saved — tap for another note",
+            if (ui.flaggedForEdit) "Saved — marked Needs edit on phone"
+            else "Saved — tap for another note",
             style = MaterialTheme.typography.caption2,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
           )
-          ExitRow(vm)
         }
 
         is CaptureVm.Ui.Failed -> {
@@ -185,15 +216,15 @@ fun CaptureRoot(vm: CaptureVm) {
             style = MaterialTheme.typography.caption2,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
           )
-          ExitRow(vm)
         }
       }
     }
   }
 
-  // Keep the screen awake only while a session is live; no brightness changes, no
-  // unnecessary animation (Prompt.md phase 11).
-  val keepAwake = vm.ui == CaptureVm.Ui.Listening || vm.ui == CaptureVm.Ui.Finishing
+  // Keep the screen awake only while a session or the confirm screen is live; no
+  // brightness changes, no unnecessary animation (Prompt.md phase 11).
+  val keepAwake = vm.ui == CaptureVm.Ui.Listening || vm.ui == CaptureVm.Ui.Finishing ||
+    vm.ui is CaptureVm.Ui.Confirming
   DisposableEffect(keepAwake) {
     val activity = context as? android.app.Activity
     if (keepAwake) {
@@ -208,16 +239,33 @@ fun CaptureRoot(vm: CaptureVm) {
 }
 
 @Composable
-private fun ExitRow(vm: CaptureVm) {
-  Text(
-    text = "✕ Exit",
-    style = MaterialTheme.typography.caption2,
-    color = MaterialTheme.colors.primaryVariant,
+private fun ConfirmRow(content: @Composable () -> Unit) {
+  Row(
     modifier = Modifier
-      .padding(top = 6.dp)
-      .clickable { vm.exit() }
-      .padding(horizontal = 10.dp, vertical = 4.dp),
-  )
+      .fillMaxWidth()
+      .padding(top = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+  ) {
+    content()
+  }
+}
+
+@Composable
+private fun ConfirmButton(
+  label: String,
+  emphasized: Boolean = false,
+  onClick: () -> Unit,
+) {
+  Button(
+    onClick = onClick,
+    colors = ButtonDefaults.buttonColors(
+      backgroundColor = if (emphasized) MaterialTheme.colors.primary
+      else MaterialTheme.colors.surface.copy(alpha = 0.9f),
+    ),
+    modifier = Modifier.height(40.dp),
+  ) {
+    Text(label, style = MaterialTheme.typography.button)
+  }
 }
 
 @Composable

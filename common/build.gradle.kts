@@ -31,6 +31,8 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.appcompat)
   testImplementation(libs.junit)
+  // real org.json for JVM tests (the android.jar one is a stub)
+  testImplementation("org.json:json:20240303")
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.espresso.core)
 

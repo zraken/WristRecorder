@@ -32,6 +32,8 @@ enum class RecognitionMode(val wire: String, val label: String) {
  *
  * [capturedAtIso] is the watch capture time as an ISO-8601 instant *with UTC offset*,
  * e.g. `2026-11-25T15:45:00.123+09:00`. The phone treats this as the authoritative event time.
+ * [needsEdit] marks a note the watch author flagged for phone-side review before
+ * destination forwarding (confirm-screen option "Edit").
  */
 data class Note(
   val id: String,
@@ -39,6 +41,7 @@ data class Note(
   val capturedAtIso: String,
   val mode: RecognitionMode,
   val language: String,
+  val needsEdit: Boolean = false,
 ) {
   fun toJson(): String = JSONObject().apply {
     put("id", id)
@@ -46,6 +49,7 @@ data class Note(
     put("capturedAtIso", capturedAtIso)
     put("mode", mode.wire)
     put("language", language)
+    if (needsEdit) put("needsEdit", true) // omitted when false: older phones ignore it safely
   }.toString()
 
   companion object {
@@ -71,6 +75,7 @@ data class Note(
         capturedAtIso = o.getString("capturedAtIso"),
         mode = RecognitionMode.fromWire(o.optString("mode")),
         language = o.optString("language", ""),
+        needsEdit = o.optBoolean("needsEdit", false),
       )
     }.getOrNull()
 

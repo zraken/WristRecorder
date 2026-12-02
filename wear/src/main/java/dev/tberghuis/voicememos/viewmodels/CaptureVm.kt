@@ -11,6 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tberghuis.voicememos.common.logd
+import dev.tberghuis.voicememos.note.ConfirmDecision
+import dev.tberghuis.voicememos.note.ConfirmEvent
+import dev.tberghuis.voicememos.note.ConfirmMachine
 import dev.tberghuis.voicememos.note.Note
 import dev.tberghuis.voicememos.note.NoteStore
 import dev.tberghuis.voicememos.note.RecognitionConfig
@@ -36,7 +39,8 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
     data object Idle : Ui
     data object Listening : Ui
     data object Finishing : Ui            // speech ended / timeout, waiting for final result
-    data class Done(val text: String, val queued: Boolean) : Ui
+    data class Confirming(val text: String, val secondsLeft: Int) : Ui
+    data class Done(val text: String, val flaggedForEdit: Boolean) : Ui
     data class Failed(val reason: String) : Ui
   }
 
@@ -117,10 +121,19 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
   }
 
   fun stopAll() {
+    // Screen died mid-confirmation: never lose the note — apply the default (d) Send.
+    if (ui is Ui.Confirming) {
+      confirmSend()
+      return
+    }
     engine.cancel()
     ticker?.cancel()
     ticker = null
-    // Preserve Done/Failed content on screen-off; only an interrupted session resets to Idle.
+    confirmTicker?.cancel()
+    confirmTicker = null
+    machine = null
+    // Preserve Done/Failed/Confirming content on screen-off; only an interrupted
+    // session resets to Idle.
     if (ui == Ui.Listening || ui == Ui.Finishing) ui = Ui.Idle
   }
 
@@ -146,19 +159,11 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
     refreshPending()
     when (outcome) {
       is RecognitionEngine.Outcome.Success -> {
-        val note = Note(
-          id = Note.newId(),
-          text = outcome.text,
-          capturedAtIso = Note.isoNow(),
-          mode = outcome.mode,
-          language = outcome.language,
-        )
-        store.add(note)
-        NoteDeliveryWorker.enqueue(getApplication(), initialDelayMs = 0)
-        ui = Ui.Done(text = outcome.text, queued = true)
         haptic(HAPTIC_SUCCESS)
-        // No auto-restart: next session = tap; clean exit = tap Exit or 20 s idle.
-        scheduleIdleExit()
+        pendingText = outcome.text
+        pendingLanguage = outcome.language
+        pendingMode = outcome.mode
+        enterConfirming()
       }
 
       is RecognitionEngine.Outcome.Failure -> {
@@ -169,7 +174,81 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
     }
   }
 
-  /** Clean exit requested by the user (Exit button). */
+  // ------------------------------------------------------------ confirm screen
+
+  private var pendingText = ""
+  private var pendingLanguage = ""
+  private var pendingMode: RecognitionMode? = null
+  private var machine: ConfirmMachine? = null
+  private var confirmTicker: Job? = null
+
+  private fun enterConfirming() {
+    val m = ConfirmMachine(CONFIRM_TIMEOUT_MS)
+    machine = m
+    ui = Ui.Confirming(pendingText, m.remainingSeconds())
+    confirmTicker?.cancel()
+    confirmTicker = viewModelScope.launch {
+      while (isActive) {
+        delay(1000)
+        when (m.tick()) {
+          ConfirmDecision.SAVE_AND_SEND -> confirmSend()
+          ConfirmDecision.WAIT ->
+            (ui as? Ui.Confirming)?.let { ui = it.copy(secondsLeft = m.remainingSeconds()) }
+          else -> Unit
+        }
+      }
+    }
+  }
+
+  /** (a) Cancel — discard the transcription and leave the app. */
+  fun confirmCancel() {
+    resolveConfirm(ConfirmEvent.CANCEL)
+    stopAll()
+    shouldFinish = true
+  }
+
+  /** (b) Retry — discard text, back to idle; a tap starts the next session. */
+  fun confirmRetry() {
+    resolveConfirm(ConfirmEvent.RETRY)
+    ui = Ui.Idle
+  }
+
+  /** (c) Edit — save & transfer now, flagged so the phone holds forwarding. */
+  fun confirmEdit() {
+    resolveConfirm(ConfirmEvent.EDIT)
+    saveAndSend(needsEdit = true)
+  }
+
+  /** (d) Send — as before. Also the timeout default and the screen-off fallback. */
+  fun confirmSend() {
+    if (ui !is Ui.Confirming) return
+    resolveConfirm(ConfirmEvent.SEND)
+    saveAndSend(needsEdit = false)
+  }
+
+  private fun resolveConfirm(event: ConfirmEvent) {
+    confirmTicker?.cancel()
+    confirmTicker = null
+    machine = null
+    logd("confirm tap: $event")
+  }
+
+  private fun saveAndSend(needsEdit: Boolean) {
+    val note = Note(
+      id = Note.newId(),
+      text = pendingText,
+      capturedAtIso = Note.isoNow(),
+      mode = pendingMode ?: RecognitionMode.SYSTEM_FALLBACK,
+      language = pendingLanguage,
+      needsEdit = needsEdit,
+    )
+    store.add(note)
+    NoteDeliveryWorker.enqueue(getApplication(), initialDelayMs = 0)
+    ui = Ui.Done(text = pendingText, flaggedForEdit = needsEdit)
+    scheduleIdleExit()
+  }
+
+  /** Clean exit requested by the user (idle timeout). */
   fun exit() {
     stopAll()
     shouldFinish = true
@@ -235,5 +314,8 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
 
     /** Exit the app this long after a finished/failed note if the user does nothing. */
     const val IDLE_EXIT_MS = 20_000L
+
+    /** Confirm-screen budget: after this, the note is sent automatically (option d). */
+    const val CONFIRM_TIMEOUT_MS = 10_000L
   }
 }

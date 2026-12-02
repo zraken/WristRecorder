@@ -65,6 +65,7 @@ dependencies {
 
 
   androidTestImplementation(platform(libs.androidx.compose.bom))
+  testImplementation(libs.junit)
 
   // Quick Notes trim: audio playback (media3), ongoing activity, horologist, navigation,
   // accompanist and wear-input are no longer used now that the watch only transcribes text.
