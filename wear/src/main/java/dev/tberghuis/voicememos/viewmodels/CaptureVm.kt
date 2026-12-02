@@ -121,9 +121,9 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
   }
 
   fun stopAll() {
-    // Screen died mid-confirmation: never lose the note — apply the default (d) Send.
+    // Screen died mid-confirmation: never lose the note — apply the safe default (c) Edit.
     if (ui is Ui.Confirming) {
-      confirmSend()
+      confirmEdit()
       return
     }
     engine.cancel()
@@ -192,6 +192,7 @@ class CaptureVm(application: Application) : AndroidViewModel(application),
         delay(1000)
         when (m.tick()) {
           ConfirmDecision.SAVE_AND_SEND -> confirmSend()
+          ConfirmDecision.SAVE_AND_SEND_EDIT -> confirmEdit() // timeout default = Edit
           ConfirmDecision.WAIT ->
             (ui as? Ui.Confirming)?.let { ui = it.copy(secondsLeft = m.remainingSeconds()) }
           else -> Unit

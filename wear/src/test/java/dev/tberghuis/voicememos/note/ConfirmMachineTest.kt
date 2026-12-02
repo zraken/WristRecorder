@@ -16,20 +16,21 @@ class ConfirmMachineTest {
   }
 
   @Test
-  fun screenOffDefaultsToSend() {
-    // A note must never be lost because the wrist dropped mid-decision.
-    assertEquals(ConfirmDecision.SAVE_AND_SEND, machine().tap(ConfirmEvent.SCREEN_OFF))
+  fun screenOffDefaultsToEdit() {
+    // A note must never be lost because the wrist dropped mid-decision — and the
+    // safe default is "transfer flagged, hold forwarding".
+    assertEquals(ConfirmDecision.SAVE_AND_SEND_EDIT, machine().tap(ConfirmEvent.SCREEN_OFF))
   }
 
   @Test
-  fun timeoutDefaultsToSendOnce() {
+  fun timeoutDefaultsToEditOnce() {
     val m = machine()
     var decisions = listOf<ConfirmDecision>()
     repeat(12) { decisions = decisions + m.tick() }
-    // SAVE_AND_SEND fires exactly once, on the 10th tick (10s budget, 1s ticks);
-    // every other tick is WAIT — including the two after the send (no double fire).
+    // SAVE_AND_SEND_EDIT fires exactly once, on the 10th tick (10s budget, 1s ticks);
+    // every other tick is WAIT — including the two after (no double fire).
     assertEquals(11, decisions.count { it == ConfirmDecision.WAIT })
-    assertEquals(1, decisions.count { it == ConfirmDecision.SAVE_AND_SEND })
+    assertEquals(1, decisions.count { it == ConfirmDecision.SAVE_AND_SEND_EDIT })
     assertEquals(ConfirmDecision.WAIT, decisions.last())
     assertEquals(ConfirmDecision.WAIT, m.tick()) // stays fired — no double send
   }

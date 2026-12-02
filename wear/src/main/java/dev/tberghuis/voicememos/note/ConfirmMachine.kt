@@ -8,8 +8,10 @@ package dev.tberghuis.voicememos.note
  *   (b) Retry   — discard text, return to idle (manual tap starts the next session)
  *   (c) Edit    — save + transfer, but flagged so the phone holds destination fan-out
  *   (d) Send    — save + transfer normally
- * Doing nothing for [totalMs] defaults to (d). Screen-off also resolves to (d) —
- * a note must never be lost because the wrist dropped.
+ * Doing nothing for [totalMs] defaults to (c) Edit: the note is transferred but
+ * flagged so the phone holds forwarding until reviewed — the safe default when
+ * transcription quality is uncertain. Screen-off also resolves to (c) for the same
+ * reason; a note is never lost because the wrist dropped.
  *
  * Deliberately Android-free so it can be unit-tested on the JVM.
  */
@@ -37,17 +39,17 @@ class ConfirmMachine(
     ConfirmEvent.RETRY -> ConfirmDecision.IDLE_MANUAL_START
     ConfirmEvent.EDIT -> ConfirmDecision.SAVE_AND_SEND_EDIT
     ConfirmEvent.SEND -> ConfirmDecision.SAVE_AND_SEND
-    ConfirmEvent.SCREEN_OFF -> ConfirmDecision.SAVE_AND_SEND
+    ConfirmEvent.SCREEN_OFF -> ConfirmDecision.SAVE_AND_SEND_EDIT
     ConfirmEvent.TICK -> error("use tick()")
   }
 
-  /** One countdown step; returns SAVE_AND_SEND exactly once when the budget expires. */
+  /** One countdown step; returns SAVE_AND_SEND_EDIT exactly once when the budget expires. */
   fun tick(): ConfirmDecision {
     if (remainingMs <= 0L) return ConfirmDecision.WAIT // already fired
     remainingMs -= tickMs
     return if (remainingMs <= 0L) {
       remainingMs = 0L
-      ConfirmDecision.SAVE_AND_SEND
+      ConfirmDecision.SAVE_AND_SEND_EDIT
     } else {
       ConfirmDecision.WAIT
     }

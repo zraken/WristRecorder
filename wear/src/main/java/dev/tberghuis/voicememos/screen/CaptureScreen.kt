@@ -158,7 +158,7 @@ fun CaptureRoot(vm: CaptureVm) {
             modifier = Modifier.padding(bottom = 4.dp),
           )
           Text(
-            "Sending in ${ui.secondsLeft}s…",
+            "Flag for edit in ${ui.secondsLeft}s…",
             style = MaterialTheme.typography.caption2,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
           )

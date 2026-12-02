@@ -99,7 +99,7 @@ confirm screen instead of sending instantly:
 | **Retry** | discard the text, return to idle; a tap starts the next session |
 | **Edit** | store + transfer the note flagged `needsEdit`; the phone holds Telegram/Samsung fan-out until the note is edited or approved there |
 | **Send** | store + transfer as before |
-| *(nothing)* | after a visible 10 s countdown ("Sending in N…"), **Send** applies; screen-off also resolves to Send so a note can never be lost |
+| *(nothing)* | after a visible 10 s countdown ("Flag for edit in N…"), **Edit** applies — the note transfers flagged and forwarding is held until reviewed on the phone; screen-off resolves to Edit too, so a note can never be lost *or* silently published |
 
 Layout is a 2×2 button grid inside the round-display safe zone with the transcript
 above. The decision logic lives in `note/ConfirmMachine` (pure, unit-tested); the phone
