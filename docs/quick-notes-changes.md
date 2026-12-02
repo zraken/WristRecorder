@@ -88,6 +88,26 @@ Shared (`:common`):
   watch via `/config`, destination toggles, Telegram test, privacy explainer, delete-all
   local data, clear watch outbox).
 
+## Post-recognition confirm screen (2026-12-02 addition)
+
+Recognition on the watch is not perfect, so a finished transcription now pauses on a
+confirm screen instead of sending instantly:
+
+| Option | Effect |
+|---|---|
+| **Cancel** | discard the transcription and exit the app |
+| **Retry** | discard the text, return to idle; a tap starts the next session |
+| **Edit** | store + transfer the note flagged `needsEdit`; the phone holds Telegram/Samsung fan-out until the note is edited or approved there |
+| **Send** | store + transfer as before |
+| *(nothing)* | after a visible 10 s countdown ("Sending in N…"), **Send** applies; screen-off also resolves to Send so a note can never be lost |
+
+Layout is a 2×2 button grid inside the round-display safe zone with the transcript
+above. The decision logic lives in `note/ConfirmMachine` (pure, unit-tested); the phone
+side gates forwarding via `deliver/DeliveryPlanner` (pure, unit-tested) with a new
+`deliveries.status = HELD` state and a `notes.needs_edit` column (DB v2 migration).
+On the phone, flagged notes show an amber "⚠ Needs edit — forwarding held" badge, an
+approve-as-is action, and a "Needs edit (n)" filter chip.
+
 ## Deliberate deviations (documented decisions)
 
 1. **No Room.** Prompt.md prefers Room "if consistent with the existing project

@@ -4,10 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import dev.tberghuis.voicememos.deliver.DeliveryPlanner
 import dev.tberghuis.voicememos.note.Note
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Phone-side local database — the source of truth for notes (Prompt.md phase 3).
@@ -18,7 +16,7 @@ import java.util.Locale
  * build risk while providing the same durability and query capability. (Documented as a
  * deliberate deviation in docs/quick-notes-changes.md.)
  */
-class NotesDb(context: Context) : SQLiteOpenHelper(context, "quicknotes.db", null, 1) {
+class NotesDb(context: Context) : SQLiteOpenHelper(context, "quicknotes.db", null, 2) {
 
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -32,7 +30,8 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "quicknotes.db", nul
         language TEXT,
         source TEXT NOT NULL DEFAULT 'watch',
         received_at INTEGER NOT NULL,
-        edited INTEGER NOT NULL DEFAULT 0
+        edited INTEGER NOT NULL DEFAULT 0,
+        needs_edit INTEGER NOT NULL DEFAULT 0
       )
       """.trimIndent()
     )
@@ -54,7 +53,9 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "quicknotes.db", nul
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    // single version so far
+    if (oldVersion < 2) {
+      db.execSQL("ALTER TABLE notes ADD COLUMN needs_edit INTEGER NOT NULL DEFAULT 0")
+    }
   }
 
   companion object {
@@ -66,6 +67,7 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "quicknotes.db", nul
     const val STATUS_SUCCESS = 1
     const val STATUS_FAILED = 2
     const val STATUS_AWAITING_MANUAL = 3
+    const val STATUS_HELD = 4   // blocked until the "needs edit" flag is cleared on the phone
 
     @Volatile
     private var INSTANCE: NotesDb? = null
@@ -86,14 +88,13 @@ data class NoteWithDelivery(
   val language: String,
   val source: String,
   val edited: Boolean,
+  val needsEdit: Boolean,
   val deliveries: Map<String, DeliveryState>,
 )
 
 data class DeliveryState(val status: Int, val attempts: Int, val lastError: String?)
 
 class NotesRepository(private val db: NotesDb) {
-
-  private val displayFmt = SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault())
 
   /**
    * Inserts a note received from the watch. Returns false if it is a duplicate
@@ -120,16 +121,13 @@ class NotesRepository(private val db: NotesDb) {
         put("source", "watch")
         put("received_at", now)
         put("edited", 0)
+        put("needs_edit", if (note.needsEdit) 1 else 0)
       })
-      // Built-in destination: saving to the local DB *is* the delivery — always success.
-      insertDeliveryRow(note.id, NotesDb.DEST_BUILTIN, NotesDb.STATUS_SUCCESS, now, null)
-      if (destinationsEnabled.contains(NotesDb.DEST_TELEGRAM)) {
-        insertDeliveryRow(note.id, NotesDb.DEST_TELEGRAM, NotesDb.STATUS_PENDING, now, null)
-      }
-      if (destinationsEnabled.contains(NotesDb.DEST_SAMSUNG)) {
-        // Samsung Notes has no verified silent API — the row waits for the manual
-        // "Share to Samsung Notes" action on the note card.
-        insertDeliveryRow(note.id, NotesDb.DEST_SAMSUNG, NotesDb.STATUS_AWAITING_MANUAL, now, null)
+      // Gating lives in DeliveryPlanner (pure + unit-tested): a note flagged
+      // "needs edit" on the watch is stored and acked, but its Telegram/Samsung
+      // rows are HELD until the user edits or approves it on the phone.
+      DeliveryPlanner.plan(note.needsEdit, destinationsEnabled).forEach { (dest, status) ->
+        insertDeliveryRow(note.id, dest, status, now, null)
       }
       db.writableDatabase.setTransactionSuccessful()
       return true
@@ -169,6 +167,7 @@ class NotesRepository(private val db: NotesDb) {
       val idxLang = c.getColumnIndexOrThrow("language")
       val idxSrc = c.getColumnIndexOrThrow("source")
       val idxEd = c.getColumnIndexOrThrow("edited")
+      val idxNE = c.getColumnIndexOrThrow("needs_edit")
       while (c.moveToNext()) {
         val id = c.getString(idxId)
         out.add(
@@ -181,6 +180,7 @@ class NotesRepository(private val db: NotesDb) {
             language = c.getString(idxLang) ?: "",
             source = c.getString(idxSrc),
             edited = c.getInt(idxEd) != 0,
+            needsEdit = c.getInt(idxNE) != 0,
             deliveries = deliveryStates(id),
           )
         )
@@ -202,11 +202,35 @@ class NotesRepository(private val db: NotesDb) {
     return map
   }
 
+  /** Saving an edit also completes the note: flag cleared, held deliveries released. */
   fun updateText(noteId: String, text: String) {
     db.writableDatabase.update("notes", ContentValues().apply {
       put("text", text)
       put("edited", 1)
+      put("needs_edit", 0)
     }, "id = ?", arrayOf(noteId))
+    releaseHeld(noteId)
+  }
+
+  /** "Approve as-is": clear the needs-edit flag and release held deliveries. */
+  fun approve(noteId: String) {
+    db.writableDatabase.update("notes", ContentValues().apply {
+      put("needs_edit", 0)
+    }, "id = ?", arrayOf(noteId))
+    releaseHeld(noteId)
+  }
+
+  private fun releaseHeld(noteId: String) {
+    db.writableDatabase.execSQL(
+      "UPDATE deliveries SET status = ?, updated_at = ? " +
+        "WHERE note_id = ? AND status = ?",
+      arrayOf<Any?>(
+        NotesDb.STATUS_PENDING,
+        System.currentTimeMillis(),
+        noteId,
+        NotesDb.STATUS_HELD,
+      )
+    )
   }
 
   fun delete(noteId: String) {
@@ -258,9 +282,9 @@ class NotesRepository(private val db: NotesDb) {
     db.writableDatabase.delete("notes", null, null)
   }
 
-  /** Text body used for Telegram/clipboard/share — timestamp line then the note text. */
+  /** Text body used for clipboard/share — timestamp line then the note text. */
   fun formattedForExport(n: NoteWithDelivery): String =
-    "Quick Note\n${displayFmt.format(Date(n.capturedAtMillis))}\n\n${n.text}"
+    dev.tberghuis.voicememos.deliver.NoteFormatter.plainBody(n.text, n.capturedAtMillis)
 
   fun noteById(noteId: String): NoteWithDelivery? = list(null).firstOrNull { it.id == noteId }
 

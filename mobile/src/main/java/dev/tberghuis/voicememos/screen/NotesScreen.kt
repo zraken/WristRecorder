@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -25,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +98,19 @@ fun NotesScreen(
       placeholder = { Text("Search notes") },
     )
 
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChip(
+        selected = vm.needsEditOnly,
+        onClick = { vm.onNeedsEditFilter(!vm.needsEditOnly) },
+        label = { Text("Needs edit (${vm.needsEditCount()})") },
+      )
+    }
+
     if (vm.notes.isEmpty()) {
       Column(
         modifier = Modifier
@@ -105,8 +120,11 @@ fun NotesScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Text(
-          if (vm.query.isNotBlank()) "No notes match your search"
-          else "No notes yet.\nDouble-press the watch Home button and speak.",
+          when {
+            vm.query.isNotBlank() -> "No notes match your search"
+            vm.needsEditOnly -> "Nothing waiting for edits"
+            else -> "No notes yet.\nDouble-press the watch Home button and speak."
+          },
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.typography.bodyMedium.color.copy(alpha = 0.6f),
         )
@@ -136,6 +154,7 @@ fun NotesScreen(
             onEdit = { editing = note },
             onDelete = { deleting = note },
             onRetry = { vm.retryNote(note) },
+            onApprove = { vm.approve(note.id) },
           )
         }
       }
@@ -194,6 +213,7 @@ private fun NoteCard(
   onEdit: () -> Unit,
   onDelete: () -> Unit,
   onRetry: () -> Unit,
+  onApprove: () -> Unit,
 ) {
   Card(modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(12.dp)) {
@@ -224,6 +244,22 @@ private fun NoteCard(
           color = MaterialTheme.colorScheme.outline,
         )
       }
+      if (note.needsEdit) {
+        // Amber badge: the watch author flagged this note for correction; forwarding
+        // to Telegram/Samsung is held until it is edited or approved.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            "⚠ Needs edit",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.tertiary,
+          )
+          Text(
+            "  — forwarding held",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline,
+          )
+        }
+      }
       Text(
         note.text,
         style = MaterialTheme.typography.bodyLarge,
@@ -246,6 +282,12 @@ private fun NoteCard(
           IconButton(onClick = onRetry) {
             Icon(Icons.Filled.Refresh, contentDescription = "retry telegram",
               tint = MaterialTheme.colorScheme.error)
+          }
+        }
+        if (note.needsEdit) {
+          IconButton(onClick = onApprove) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = "approve as-is and forward",
+              tint = MaterialTheme.colorScheme.tertiary)
           }
         }
         IconButton(onClick = onCopy) {
@@ -274,6 +316,7 @@ private fun DeliveryChip(name: String, state: DeliveryState?) {
     NotesDb.STATUS_FAILED -> "✗" to MaterialTheme.colorScheme.error
     NotesDb.STATUS_PENDING -> "…" to MaterialTheme.colorScheme.outline
     NotesDb.STATUS_AWAITING_MANUAL -> "share?" to MaterialTheme.colorScheme.tertiary
+    NotesDb.STATUS_HELD -> "⏸ held" to Color(0xFFB26A00)
     else -> "?" to MaterialTheme.colorScheme.outline
   }
   Text(

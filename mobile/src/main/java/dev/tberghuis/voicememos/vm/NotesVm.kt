@@ -31,6 +31,17 @@ class NotesVm(application: Application) : AndroidViewModel(application) {
   var query by mutableStateOf("")
     private set
 
+  /** Filter: only notes flagged "needs edit" on the watch. */
+  var needsEditOnly by mutableStateOf(false)
+    private set
+
+  fun onNeedsEditFilter(v: Boolean) {
+    needsEditOnly = v
+    viewModelScope.launch { reload() }
+  }
+
+  fun needsEditCount(): Int = notes.count { it.needsEdit }
+
   init {
     viewModelScope.launch {
       changes.debounce(200).collect { reload() }
@@ -57,13 +68,25 @@ class NotesVm(application: Application) : AndroidViewModel(application) {
   private fun reload() {
     viewModelScope.launch {
       val list = withContext(Dispatchers.IO) { repo.list(query.ifBlank { null }) }
+        .let { if (needsEditOnly) it.filter { n -> n.needsEdit } else it }
       notes = list
+    }
+  }
+
+  /** Finish a "needs edit" note without changing it: releases held deliveries. */
+  fun approve(noteId: String) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) { repo.approve(noteId) }
+      DeliveryWorker.enqueue(getApplication())
+      notifyChanged()
     }
   }
 
   fun updateText(id: String, text: String) {
     viewModelScope.launch {
       withContext(Dispatchers.IO) { repo.updateText(id, text) }
+      // Saving an edit completes the note — forward anything held for it.
+      DeliveryWorker.enqueue(getApplication())
       notifyChanged()
     }
   }

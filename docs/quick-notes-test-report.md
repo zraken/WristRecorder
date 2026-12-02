@@ -24,6 +24,15 @@ note was not separately staged).
 | 5 | No audio code paths remain in either app | ✅ | `AudioController`, `MediaRecorder`, `AudioRecord`, `ChannelClient` receive, zip/WAV writers deleted; grep confirms zero references in `wear/src` + `mobile/src` |
 | 6 | SpeechRecognizer API usage matches platform (API 33–37 signature drift handled) | ✅ | compileSdk-37 stubs inspected (`javap`); RecognitionSupport callback handled via version-agnostic dynamic proxy — **verified at runtime on API 36 device** (proxy received `onSupportResult` + one `onError(14)` from the framework's other overload shape) |
 
+## JVM unit tests (2026-12-02, `./gradlew test`) — 23/23 passing
+
+| Suite | Covers |
+|---|---|
+| `NoteTest` (7) | JSON round-trip incl. `needsEdit`, legacy payloads, malformed input, neutral labels |
+| `ConfirmMachineTest` (5) | all four taps, screen-off→Send, single-fire timeout, countdown monotonicity |
+| `DeliveryPlannerTest` (5) | HELD gating for flagged notes, builtin never held, release targets |
+| `NoteFormatterTest` (4) | Prompt.md body layout, mention appended/normalized, blank-mention parity |
+
 ## Hardware tests — Galaxy Watch6 Classic (SM-R965U, Android 16 / API 36 / Wear OS 6) — 2026-11-30
 
 Phase 0 diagnostic ran on the actual watch. Key findings:
